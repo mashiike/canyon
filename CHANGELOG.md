@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.11.3](https://github.com/mashiike/canyon/compare/v0.11.2...v0.11.3) - 2026-12-02
+
+- Bump reviewdog/action-misspell from 1.31.0 to 1.31.1 by @dependabot[bot] in https://github.com/mashiike/canyon/pull/273
+- Bump actions/setup-go from 7.0.0 to 7.1.0 by @dependabot[bot] in https://github.com/mashiike/canyon/pull/274
+- Bump the aws-sdk-go-v2 group with 10 updates by @dependabot[bot] in https://github.com/mashiike/canyon/pull/275
+
 ## [v0.11.2](https://github.com/mashiike/canyon/compare/v0.11.1...v0.11.2) - 2026-11-26
 
 - Bump reviewdog/action-misspell from 1.27.0 to 1.31.0 by @dependabot[bot] in https://github.com/mashiike/canyon/pull/270
