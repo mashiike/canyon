@@ -34,7 +34,7 @@
     ]
   },
   "content_length": 13,
-  "remote_addr": "203.0.113.1",
+  "remote_addr": "203.0.113.1:0",
   "host": "abcdefg.execute-api.ap-northeast-1.amazonaws.com",
   "request_uri": "/",
   "url": "/"
