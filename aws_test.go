@@ -232,17 +232,10 @@ func TestSQSLongPollingService__WithAWS(t *testing.T) {
 		QueueName: aws.String(queueName),
 	})
 	require.NoError(t, err, "should get queue url")
-	queueURL := *getQueueURL.QueueUrl
-	if u, err := url.Parse(queueURL); err == nil && !strings.HasSuffix(u.Host, ".amazonaws.com") {
-		// canyon derives the queue ARN from an sqs.<region>.amazonaws.com queue URL.
-		// A local emulator returns a queue URL on its own endpoint, so use the AWS form instead.
-		queueURL = fmt.Sprintf("https://sqs.%s.amazonaws.com%s", awsCfg.Region, u.Path)
-		t.Log("use queue url", queueURL, "instead of", *getQueueURL.QueueUrl)
-	}
 	svc := &sqsLongPollingService{
 		sqsClient:           client,
 		logger:              logger,
-		queueURL:            queueURL,
+		queueURL:            *getQueueURL.QueueUrl,
 		maxDeleteRetry:      3,
 		waitTimeSeconds:     1,
 		maxNumberObMessages: 1,
@@ -426,4 +419,59 @@ func TestS3Backend__WithAWS(t *testing.T) {
 	actual, err := io.ReadAll(actualReader)
 	require.NoError(t, err, "should read body")
 	require.Equal(t, "foo=bar%20baz", string(actual), "should load saved request body")
+}
+
+// queueARNInMemorySQSClient answers QueueArn, as SQS does, for a queue URL that is not on sqs.<region>.amazonaws.com.
+type queueARNInMemorySQSClient struct {
+	*inMemorySQSClient
+	queueARN string
+}
+
+func (c *queueARNInMemorySQSClient) GetQueueAttributes(ctx context.Context, params *sqs.GetQueueAttributesInput, optFns ...func(*sqs.Options)) (*sqs.GetQueueAttributesOutput, error) {
+	output, err := c.inMemorySQSClient.GetQueueAttributes(ctx, params, optFns...)
+	if err != nil {
+		return nil, err
+	}
+	output.Attributes[string(types.QueueAttributeNameQueueArn)] = c.queueARN
+	return output, nil
+}
+
+func TestSQSLongPollingService__CustomEndpointQueueURL(t *testing.T) {
+	client := &queueARNInMemorySQSClient{
+		inMemorySQSClient: &inMemorySQSClient{visibilityTimeout: time.Second},
+		queueARN:          "arn:aws:sqs:us-east-1:000000000000:test-queue",
+	}
+	svc := &sqsLongPollingService{
+		sqsClient:           client,
+		queueURL:            "https://127.0.0.1:9297/000000000000/test-queue",
+		maxDeleteRetry:      3,
+		waitTimeSeconds:     1,
+		maxNumberObMessages: 1,
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	received := make(chan events.SQSMessage, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- svc.Start(ctx, func(ctx context.Context, event *events.SQSEvent) (*events.SQSEventResponse, error) {
+			received <- event.Records[0]
+			return &events.SQSEventResponse{}, nil
+		})
+	}()
+	_, err := client.SendMessage(ctx, &sqs.SendMessageInput{
+		QueueUrl:    aws.String(svc.queueURL),
+		MessageBody: aws.String(`{"foo":"bar"}`),
+	})
+	require.NoError(t, err, "should send message")
+	select {
+	case msg := <-received:
+		require.Equal(t, "arn:aws:sqs:us-east-1:000000000000:test-queue", msg.EventSourceARN, "should use the queue arn from the queue")
+		require.Equal(t, "us-east-1", msg.AWSRegion)
+	case err := <-errCh:
+		t.Fatalf("poller stopped: %v", err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("did not receive message within 10 seconds")
+	}
+	cancel()
+	require.ErrorIs(t, <-errCh, context.Canceled)
 }

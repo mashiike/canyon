@@ -165,7 +165,12 @@ func (svc *sqsLongPollingService) Start(ctx context.Context, fn sqsEventLambdaHa
 	}
 	arnObj, err := convertQueueURLToARN(urlObj)
 	if err != nil {
-		return fmt.Errorf("can not convert queue url to arn: %w", err)
+		// The queue URL is not on sqs.<region>.amazonaws.com (e.g. a local emulator), so ask the queue for its ARN.
+		var getErr error
+		arnObj, getErr = getQueueARN(ctx, svc.queueURL, svc.sqsClient)
+		if getErr != nil {
+			return fmt.Errorf("can not convert queue url to arn: %w", errors.Join(err, getErr))
+		}
 	}
 	svc.logger.DebugContext(ctx, "start sqs long polling", "queue_url", svc.queueURL, "max_number_of_messages", svc.maxNumberObMessages, "wait_time_seconds", svc.waitTimeSeconds, "visibility_timeout", visibilityTimeout)
 	for {
@@ -262,6 +267,25 @@ func (svc *sqsLongPollingService) Start(ctx context.Context, fn sqsEventLambdaHa
 			return err
 		}
 	}
+}
+
+func getQueueARN(ctx context.Context, queueURL string, sqsClient SQSClient) (*arn.ARN, error) {
+	getAttributes, err := sqsClient.GetQueueAttributes(ctx, &sqs.GetQueueAttributesInput{
+		QueueUrl:       aws.String(queueURL),
+		AttributeNames: []types.QueueAttributeName{types.QueueAttributeNameQueueArn},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("can not get queue arn: %w", err)
+	}
+	queueARN, ok := getAttributes.Attributes[string(types.QueueAttributeNameQueueArn)]
+	if !ok {
+		return nil, errors.New("can not get queue arn: no QueueArn attribute")
+	}
+	arnObj, err := arn.Parse(queueARN)
+	if err != nil {
+		return nil, fmt.Errorf("invalid queue arn: %w", err)
+	}
+	return &arnObj, nil
 }
 
 func convertQueueURLToARN(urlObj *url.URL) (*arn.ARN, error) {
