@@ -394,3 +394,25 @@ func TestS3BackendLoadRequestBody(t *testing.T) {
 	require.NoError(t, err, "should read body")
 	require.Equal(t, body, string(actual), "should save request body")
 }
+
+func TestS3Backend__WithAWS(t *testing.T) {
+	bucket := os.Getenv("TEST_S3_BUCKET")
+	if bucket == "" {
+		t.Skip("TEST_S3_BUCKET is not set")
+	}
+	req, err := ridge.NewRequest(ReadFile(t, "testdata/http_event.json"))
+	require.NoError(t, err, "should create request")
+
+	b, err := NewS3Backend(fmt.Sprintf("s3://%s/canyon-test", bucket))
+	require.NoError(t, err, "should create backend")
+	u, err := b.SaveRequestBody(context.Background(), req)
+	require.NoError(t, err, "should save request body")
+	require.Equal(t, bucket, u.Host, "should save to the bucket")
+	require.True(t, strings.HasPrefix(u.Path, "/canyon-test/"), "should have prefix")
+
+	actualReader, err := b.LoadRequestBody(context.Background(), u)
+	require.NoError(t, err, "should load request body")
+	actual, err := io.ReadAll(actualReader)
+	require.NoError(t, err, "should read body")
+	require.Equal(t, "foo=bar%20baz", string(actual), "should load saved request body")
+}

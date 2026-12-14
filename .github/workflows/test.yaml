@@ -23,3 +23,77 @@ jobs:
       - name: Build & Test
         run: |
           go test -race ./...
+
+  test-with-aws-emulator:
+    name: Test with AWS Emulator
+    runs-on: ubuntu-latest
+    env:
+      EMULATOR_TELEMETRY: "off"
+      EMULATOR_PORT: "9297"
+    steps:
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v5
+        with:
+          go-version: "1.27"
+
+      - name: Check out code into the Go module directory
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+
+      - name: Install AWS Emulator
+        working-directory: ${{ runner.temp }}
+        run: |
+          BASE_URL=https://downloads.aws.com/aws-emulator/packages/aws-emulator/LTS/latest
+          PACKAGE_FILE=aws-emulator_amd64.deb
+          curl -fsSLO "$BASE_URL/$PACKAGE_FILE"
+          curl -fsSLO "$BASE_URL/$PACKAGE_FILE.sig"
+          curl -fsSLo aws-publishing.asc https://downloads.aws.com/keys/gpg/current.asc
+          gpg --import aws-publishing.asc
+          gpg --with-colons --fingerprint ssm-publishing@amazon.com \
+            | grep -q '^fpr:::::::::98BCF336A3BE53B734E967C52E5BF49BD940F624:'
+          gpg --verify "$PACKAGE_FILE.sig" "$PACKAGE_FILE"
+          sudo apt-get install -y "./$PACKAGE_FILE"
+          aws-emulator -v
+
+      - name: Start AWS Emulator
+        run: |
+          nohup aws-emulator -p "$EMULATOR_PORT" > "$RUNNER_TEMP/aws-emulator.log" 2>&1 &
+          EMULATOR_DIR="$HOME/.aws/emulator/$EMULATOR_PORT"
+          for i in $(seq 1 60); do
+            if [ -f "$EMULATOR_DIR/emulator_credentials" ] && [ -f "$EMULATOR_DIR/ca.pem" ]; then
+              break
+            fi
+            sleep 1
+          done
+          {
+            echo "AWS_ENDPOINT_URL=https://127.0.0.1:$EMULATOR_PORT"
+            echo "AWS_SHARED_CREDENTIALS_FILE=$EMULATOR_DIR/emulator_credentials"
+            echo "AWS_CONFIG_FILE=$EMULATOR_DIR/config"
+            echo "AWS_CA_BUNDLE=$EMULATOR_DIR/ca.pem"
+            echo "AWS_EC2_METADATA_DISABLED=true"
+            echo "AWS_DISABLE_HOST_PREFIX_INJECTION=true"
+            echo "AWS_REGION=us-east-1"
+            echo "AWS_DEFAULT_REGION=us-east-1"
+          } >> "$GITHUB_ENV"
+
+      - name: Create test resources
+        run: |
+          aws sts get-caller-identity
+          aws sqs create-queue --queue-name canyon-test
+          aws s3api create-bucket --bucket canyon-test
+          ROLE_ARN=$(aws iam create-role --role-name canyon-test-scheduler \
+            --assume-role-policy-document '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"Service":"scheduler.amazonaws.com"},"Action":"sts:AssumeRole"}]}' \
+            --query Role.Arn --output text)
+          {
+            echo "TEST_SQS_QUEUE_NAME=canyon-test"
+            echo "TEST_S3_BUCKET=canyon-test"
+            echo "TEST_SCHEDULER_ROLE_ARN=$ROLE_ARN"
+          } >> "$GITHUB_ENV"
+
+      - name: Test
+        run: |
+          go test -race -v -run 'WithAWS' ./...
+
+      - name: Show AWS Emulator log
+        if: failure()
+        run: |
+          cat "$RUNNER_TEMP/aws-emulator.log" || true
