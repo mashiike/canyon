@@ -1,5 +1,10 @@
 # Changelog
 
+## [v0.11.4](https://github.com/mashiike/canyon/compare/v0.11.3...v0.11.4) - 2026-12-14
+
+- Run AWS real-service tests against AWS Emulator in CI by @mashiike in https://github.com/mashiike/canyon/pull/282
+- Fix SQS queue URL, Scheduler time zone and SetIAMRoleARN issues found with AWS Emulator by @mashiike in https://github.com/mashiike/canyon/pull/284
+
 ## [v0.11.3](https://github.com/mashiike/canyon/compare/v0.11.2...v0.11.3) - 2026-12-09
 
 - Bump reviewdog/action-misspell from 1.31.0 to 1.31.1 by @dependabot[bot] in https://github.com/mashiike/canyon/pull/273
