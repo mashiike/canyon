@@ -232,10 +232,17 @@ func TestSQSLongPollingService__WithAWS(t *testing.T) {
 		QueueName: aws.String(queueName),
 	})
 	require.NoError(t, err, "should get queue url")
+	queueURL := *getQueueURL.QueueUrl
+	if u, err := url.Parse(queueURL); err == nil && !strings.HasSuffix(u.Host, ".amazonaws.com") {
+		// canyon derives the queue ARN from an sqs.<region>.amazonaws.com queue URL.
+		// A local emulator returns a queue URL on its own endpoint, so use the AWS form instead.
+		queueURL = fmt.Sprintf("https://sqs.%s.amazonaws.com%s", awsCfg.Region, u.Path)
+		t.Log("use queue url", queueURL, "instead of", *getQueueURL.QueueUrl)
+	}
 	svc := &sqsLongPollingService{
 		sqsClient:           client,
 		logger:              logger,
-		queueURL:            *getQueueURL.QueueUrl,
+		queueURL:            queueURL,
 		maxDeleteRetry:      3,
 		waitTimeSeconds:     1,
 		maxNumberObMessages: 1,
@@ -263,8 +270,12 @@ func TestSQSLongPollingService__WithAWS(t *testing.T) {
 	}()
 	output, err := client.SendMessage(ctx, input)
 	require.NoError(t, err, "should send message")
-	msg := <-receivedMessages
-	require.Equal(t, *output.MessageId, msg.MessageId, "should receive message")
+	select {
+	case msg := <-receivedMessages:
+		require.Equal(t, *output.MessageId, msg.MessageId, "should receive message")
+	case <-time.After(30 * time.Second):
+		t.Fatal("did not receive message within 30 seconds")
+	}
 	cancel()
 	wg.Wait()
 
@@ -393,4 +404,26 @@ func TestS3BackendLoadRequestBody(t *testing.T) {
 	actual, err := io.ReadAll(actualReader)
 	require.NoError(t, err, "should read body")
 	require.Equal(t, body, string(actual), "should save request body")
+}
+
+func TestS3Backend__WithAWS(t *testing.T) {
+	bucket := os.Getenv("TEST_S3_BUCKET")
+	if bucket == "" {
+		t.Skip("TEST_S3_BUCKET is not set")
+	}
+	req, err := ridge.NewRequest(ReadFile(t, "testdata/http_event.json"))
+	require.NoError(t, err, "should create request")
+
+	b, err := NewS3Backend(fmt.Sprintf("s3://%s/canyon-test", bucket))
+	require.NoError(t, err, "should create backend")
+	u, err := b.SaveRequestBody(context.Background(), req)
+	require.NoError(t, err, "should save request body")
+	require.Equal(t, bucket, u.Host, "should save to the bucket")
+	require.True(t, strings.HasPrefix(u.Path, "/canyon-test/"), "should have prefix")
+
+	actualReader, err := b.LoadRequestBody(context.Background(), u)
+	require.NoError(t, err, "should load request body")
+	actual, err := io.ReadAll(actualReader)
+	require.NoError(t, err, "should read body")
+	require.Equal(t, "foo=bar%20baz", string(actual), "should load saved request body")
 }
