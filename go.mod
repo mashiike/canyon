@@ -1,6 +1,6 @@
 module github.com/mashiike/canyon
 
-go 1.26
+go 1.26.9
 
 require (
 	github.com/Songmu/flextime v0.1.0
@@ -19,9 +19,9 @@ require (
 	github.com/fujiwara/ridge v0.14.0
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.3
-	github.com/pires/go-proxyproto v0.15.0
+	github.com/pires/go-proxyproto v0.16.0
 	github.com/stretchr/testify v1.12.1
-	golang.org/x/text v0.41.0
+	golang.org/x/text v0.43.0
 )
 
 require (
