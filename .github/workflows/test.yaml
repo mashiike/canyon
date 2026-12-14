@@ -30,8 +30,6 @@ jobs:
     env:
       EMULATOR_TELEMETRY: "off"
       EMULATOR_PORT: "9297"
-      # Same as Lambda. EventBridge Scheduler does not accept the "Local" time zone name.
-      TZ: UTC
     steps:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v5

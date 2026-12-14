@@ -340,18 +340,29 @@ func OnLambdaRuntime() bool {
 
 // sqsQueueURLToArn converts SQS Queue URL to SQS Queue ARN.
 // example: https://sqs.ap-northeast-1.amazonaws.com/123456789012/test-queue => arn:aws:sqs:ap-northeast-1:123456789012:test-queue
-func sqsQueueURLToArn(rawURL string) (string, error) {
+//
+// For a queue URL on another host, such as a local emulator
+// (https://127.0.0.1:9297/123456789012/test-queue), the region is not in the URL, so defaultRegion is used.
+func sqsQueueURLToArn(rawURL string, defaultRegion string) (string, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
 		return "", err
 	}
-	if u.Scheme != "https" {
-		return "", fmt.Errorf("invalid scheme: %s", u.Scheme)
+	var region string
+	if strings.HasPrefix(u.Host, "sqs.") && strings.HasSuffix(u.Host, ".amazonaws.com") {
+		if u.Scheme != "https" {
+			return "", fmt.Errorf("invalid scheme: %s", u.Scheme)
+		}
+		region = strings.TrimSuffix(strings.TrimPrefix(u.Host, "sqs."), ".amazonaws.com")
+	} else {
+		if u.Scheme != "https" && u.Scheme != "http" {
+			return "", fmt.Errorf("invalid scheme: %s", u.Scheme)
+		}
+		if defaultRegion == "" {
+			return "", fmt.Errorf("invalid host: %s (region is unknown)", u.Host)
+		}
+		region = defaultRegion
 	}
-	if !strings.HasPrefix(u.Host, "sqs.") || !strings.HasSuffix(u.Host, ".amazonaws.com") {
-		return "", fmt.Errorf("invalid host: %s", u.Host)
-	}
-	region := strings.TrimSuffix(strings.TrimPrefix(u.Host, "sqs."), ".amazonaws.com")
 	parts := strings.Split(u.Path, "/")
 	if len(parts) != 3 {
 		return "", fmt.Errorf("invalid path: %s", u.Path)

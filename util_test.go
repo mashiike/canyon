@@ -105,8 +105,27 @@ func TestSQSQueueURLToArn(t *testing.T) {
 		{"https://sqs.us-east-1.amazonaws.com/123456789012/YourQueue.fifo", "arn:aws:sqs:us-east-1:123456789012:YourQueue.fifo"},
 	}
 	for _, c := range cases {
-		arnStr, err := sqsQueueURLToArn(c[0])
+		arnStr, err := sqsQueueURLToArn(c[0], "")
 		require.NoError(t, err, "should parse url")
 		require.Equal(t, c[1], arnStr, "should have arn")
+		arnStr, err = sqsQueueURLToArn(c[0], "eu-west-1")
+		require.NoError(t, err, "should parse url")
+		require.Equal(t, c[1], arnStr, "should take the region from the url, not the default")
 	}
+}
+
+func TestSQSQueueURLToArn__CustomEndpoint(t *testing.T) {
+	cases := [][]string{
+		{"https://127.0.0.1:9297/000000000000/MyQueue", "arn:aws:sqs:us-east-1:000000000000:MyQueue"},
+		{"http://localhost:4566/000000000000/MyQueue.fifo", "arn:aws:sqs:us-east-1:000000000000:MyQueue.fifo"},
+	}
+	for _, c := range cases {
+		arnStr, err := sqsQueueURLToArn(c[0], "us-east-1")
+		require.NoError(t, err, "should parse url")
+		require.Equal(t, c[1], arnStr, "should have arn")
+		_, err = sqsQueueURLToArn(c[0], "")
+		require.Error(t, err, "should fail without default region")
+	}
+	_, err := sqsQueueURLToArn("http://sqs.us-east-1.amazonaws.com/123456789012/MyQueue", "us-east-1")
+	require.Error(t, err, "should fail with http on amazonaws.com")
 }

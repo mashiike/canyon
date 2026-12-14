@@ -52,7 +52,7 @@ func (s *EventBridgeScheduler) SetIAMRoleARN(iamRoleARN string) error {
 	if err != nil {
 		return fmt.Errorf("invalid iam role arn: %w", err)
 	}
-	if arnObj.Service != "iam" || arnObj.Resource != "role" {
+	if arnObj.Service != "iam" || !strings.HasPrefix(arnObj.Resource, "role/") {
 		return fmt.Errorf("invalid iam role arn: %s", iamRoleARN)
 	}
 	s.iamRoleARN = iamRoleARN
@@ -115,11 +115,15 @@ func (s *EventBridgeScheduler) RegisterSchedule(ctx context.Context, msg *sqs.Se
 		return fmt.Errorf("failed to get iam role arn: %w", err)
 	}
 	scheduledAt := now.Add(time.Duration(msg.DelaySeconds) * time.Second)
+	if scheduledAt.Location().String() == "Local" {
+		// "Local" is not a time zone name that EventBridge Scheduler accepts (e.g. TZ is not set).
+		scheduledAt = scheduledAt.UTC()
+	}
 	name := fmt.Sprintf("%s%s", s.namePrefix, uuid.New().String())
 	if len(name) > 64 {
 		name = name[:64]
 	}
-	sqsArn, err := sqsQueueURLToArn(*msg.QueueUrl)
+	sqsArn, err := sqsQueueURLToArn(*msg.QueueUrl, s.defaultRegion(ctx))
 	if err != nil {
 		return fmt.Errorf("failed to parse sqs queue url: %w", err)
 	}
@@ -148,6 +152,16 @@ func (s *EventBridgeScheduler) RegisterSchedule(ctx context.Context, msg *sqs.Se
 	}
 	slog.InfoContext(ctx, "create schedule", "name", name, "scheduled_at", scheduledAt, "arn", *output.ScheduleArn)
 	return nil
+}
+
+// defaultRegion returns the region of the default AWS config.
+// It is used for a queue URL that does not contain the region, such as a local emulator's.
+func (s *EventBridgeScheduler) defaultRegion(ctx context.Context) string {
+	awsCfg, err := getDefaultAWSConfig(ctx)
+	if err != nil {
+		return ""
+	}
+	return awsCfg.Region
 }
 
 type InMemoryScheduler struct {
