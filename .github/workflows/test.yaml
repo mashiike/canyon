@@ -60,7 +60,7 @@ jobs:
         run: |
           nohup aws-emulator -p "$EMULATOR_PORT" > "$RUNNER_TEMP/aws-emulator.log" 2>&1 &
           EMULATOR_DIR="$HOME/.aws/emulator/$EMULATOR_PORT"
-          for i in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if [ -f "$EMULATOR_DIR/emulator_credentials" ] && [ -f "$EMULATOR_DIR/ca.pem" ]; then
               break
             fi
