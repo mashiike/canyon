@@ -232,10 +232,17 @@ func TestSQSLongPollingService__WithAWS(t *testing.T) {
 		QueueName: aws.String(queueName),
 	})
 	require.NoError(t, err, "should get queue url")
+	queueURL := *getQueueURL.QueueUrl
+	if u, err := url.Parse(queueURL); err == nil && !strings.HasSuffix(u.Host, ".amazonaws.com") {
+		// canyon derives the queue ARN from an sqs.<region>.amazonaws.com queue URL.
+		// A local emulator returns a queue URL on its own endpoint, so use the AWS form instead.
+		queueURL = fmt.Sprintf("https://sqs.%s.amazonaws.com%s", awsCfg.Region, u.Path)
+		t.Log("use queue url", queueURL, "instead of", *getQueueURL.QueueUrl)
+	}
 	svc := &sqsLongPollingService{
 		sqsClient:           client,
 		logger:              logger,
-		queueURL:            *getQueueURL.QueueUrl,
+		queueURL:            queueURL,
 		maxDeleteRetry:      3,
 		waitTimeSeconds:     1,
 		maxNumberObMessages: 1,
@@ -263,8 +270,12 @@ func TestSQSLongPollingService__WithAWS(t *testing.T) {
 	}()
 	output, err := client.SendMessage(ctx, input)
 	require.NoError(t, err, "should send message")
-	msg := <-receivedMessages
-	require.Equal(t, *output.MessageId, msg.MessageId, "should receive message")
+	select {
+	case msg := <-receivedMessages:
+		require.Equal(t, *output.MessageId, msg.MessageId, "should receive message")
+	case <-time.After(30 * time.Second):
+		t.Fatal("did not receive message within 30 seconds")
+	}
 	cancel()
 	wg.Wait()
 

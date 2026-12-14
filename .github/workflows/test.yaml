@@ -91,7 +91,7 @@ jobs:
 
       - name: Test
         run: |
-          go test -race -v -run 'WithAWS' ./...
+          go test -race -v -timeout 5m -run 'WithAWS' ./...
 
       - name: Show AWS Emulator log
         if: failure()
